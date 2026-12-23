@@ -1,0 +1,105 @@
+name: Night Watcher GitHub Bot
+
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Smart Multi-Language Issue Reply
+        if: github.event_name == 'issues'
+        uses: actions/github-script@v7
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+        with:
+          script: |
+            const title = context.payload.issue.title || '';
+            const text = context.payload.issue.body || '';
+            const combined = `${title} ${text}`.toLowerCase();
+
+            let lang = 'ku';
+            if (/[a-z]/.test(combined) && !/[\u0600-\u06FF]/.test(combined)) {
+              lang = /\b(hallo|danke|bitte|fehler|hilfe)\b/.test(combined) ? 'de' : 'en';
+            } else if (/[\u0600-\u06FF]/.test(combined) && /\b(مرحبا|مشكلة|خطأ|شكرا)\b/.test(combined)) {
+              lang = 'ar';
+            }
+
+            const replies = {
+              ku: [
+                '🔴⚫ **NIGHT WATCHER // DARK CORE**',
+                'سڵاو برا، Issueـیێ تە گەهشت.',
+                'ئەگەر کێشەیا تە ل سەر Luau/Roblox، Git، یان کۆدی بت؛ Error و دێرێن کۆدی ل ڤێرێ دانێ.',
+                env.AI_API_KEY ? '🧠 AI Key: Connected (Ready for upgrade)' : '🧠 Mode: Smart Rules (Add AI_API_KEY in Secrets for live LLM)'
+              ],
+              en: [
+                '🔴⚫ **NIGHT WATCHER // DARK CORE**',
+                'Issue received.',
+                'Share your Luau/Roblox script, logs, or reproduction steps here.',
+                env.AI_API_KEY ? '🧠 AI Key: Connected' : '🧠 Mode: Smart Rules (Add AI_API_KEY in Secrets for live LLM)'
+              ],
+              ar: [
+                '🔴⚫ **NIGHT WATCHER // DARK CORE**',
+                'تم استلام الـ Issue.',
+                'شارك نص الخطأ أو الكود هنا لتشخيصه.',
+                env.AI_API_KEY ? '🧠 AI Key: متصل' : '🧠 الوضع: قواعد ذكية (أضف AI_API_KEY في Secrets)'
+              ],
+              de: [
+                '🔴⚫ **NIGHT WATCHER // DARK CORE**',
+                'Issue empfangen.',
+                'Teile hier deinen Code, Fehler oder Logs.',
+                env.AI_API_KEY ? '🧠 AI Key: Verbunden' : '🧠 Modus: Smart Rules (AI_API_KEY in Secrets hinterlegen)'
+              ]
+            };
+
+            const body = (replies[lang] || replies.ku).join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
+
+      - name: PR Security & File Scan
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const files = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.pull_request.number
+            });
+            const names = files.data.map(f => f.filename);
+            const risky = names.filter(n =>
+              n.includes('.env') ||
+              n.toLowerCase().includes('secret') ||
+              n.toLowerCase().includes('token') ||
+              n.toLowerCase().includes('apikey')
+            );
+
+            const body = risky.length
+              ? [
+                  '🔴⚫ **NIGHT WATCHER // SECURITY ALERT**',
+                  `⚠️ Possible secret/key files detected: ${risky.join(', ')}`
+                ].join('\n')
+              : [
+                  '🔴⚫ **NIGHT WATCHER // SCAN PASSED**',
+                  `✅ Checked ${names.length} changed file(s). No obvious secrets found.`
+                ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.pull_request.number,
+              body
+            });
